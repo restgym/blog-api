@@ -1,28 +1,20 @@
-FROM ubuntu:22.04
+# Blog API
+# Base image: Ubuntu 22.04, Java 11 (headless JRE), mitmproxy and the RESTgym infrastructure (see infrastructure/api/Dockerfile)
+FROM restgym/api-base:java11
 
-ENV API=blog
-ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        mysql-server \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN mkdir /api && \
-    mkdir /results && \
-    mkdir /infrastructure
-
+# The API: its executable, its specifications and scripts
 COPY ./apis/blog/ /api/
-COPY ./infrastructure/ /infrastructure/
-COPY ./apis/blog/entrypoint.sh /entrypoint.sh
 
-RUN chmod +x /entrypoint.sh && \
-    apt update && \
-    apt -y upgrade && \
-    apt -y install openjdk-11-jdk mysql-server mitmproxy python3-requests && \
-    usermod -d /var/lib/mysql/ mysql && \
-    /etc/init.d/mysql start && \
-    mysql -e "CREATE DATABASE blogapi" && \
-    mysql -e "CREATE USER blog@localhost IDENTIFIED BY 'blog'" && \
-    mysql -e "GRANT ALL PRIVILEGES ON blogapi.* TO blog@localhost" && \
-    mysql blogapi < /api/database/blogapi.sql && \
-    apt -y autoremove && \
-    rm -rf /var/lib/apt/lists/* && \
-    mysqladmin shutdown
+# The classes of the API, extracted from its executable to compute the code coverage
+RUN python3 /infrastructure/api/extract-classes.py com.sopromadze.blogapi
 
-ENTRYPOINT ["/entrypoint.sh"]
+# MySQL database, created when the image is built (see database/init.sh and infrastructure/api/restgym-mysql.sh)
+RUN bash /api/database/init.sh
+
+# Startup script (in /api): starts the API, the collection of code coverage and the proxy (see infrastructure/api/restgym-api.sh)
+ENTRYPOINT ["bash", "/api/entrypoint.sh"]

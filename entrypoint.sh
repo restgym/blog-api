@@ -1,29 +1,20 @@
-#!/bin/sh
-set -e
+#!/usr/bin/env bash
+# Starts Blog API in RESTgym: see /infrastructure/api/restgym-api.sh
 
-# Make directory for results
-mkdir -p "/results/$API/$TOOL/$RUN"
+source /infrastructure/api/restgym-api.sh
+source /infrastructure/api/restgym-mysql.sh
 
-# Start MySQL in background
-/etc/init.d/mysql start
+RESTGYM_PROXY_SCRIPTS=(/api/scripts/auth.py)
 
-# Wait until MySQL is ready on TCP
-echo "Waiting for MySQL to be ready..."
-until mysqladmin ping -h127.0.0.1 --silent; do
-  sleep 2
-done
-echo "MySQL is up."
+# MySQL, with the database created when the image is built (database/init.sh)
+restgym_start_mysql
 
-# Start JaCoCo collector in background
-sh /infrastructure/jacoco/collect-coverage-interval.sh &
-
-# Start mitmproxy in background
-mitmdump -p 9090 --mode reverse:http://localhost:8080/ \
-  -s /infrastructure/mitmproxy/store-interactions.py \
-  -s /api/auth.py &
-
-# Finally start Spring Boot (PID 1 stays java)
-exec java \
-  -javaagent:/infrastructure/jacoco/org.jacoco.agent-0.8.7-runtime.jar=includes=*,output=tcpserver,port=12345,address=* \
-  -Dfile.encoding=UTF-8 \
-  -jar /api/blog-sut.jar
+# jwtExpirationInMs: the access tokens last 24 days (the maximum) instead of 1 hour, so that of the proxy cannot expire
+restgym_run_api 8080 \
+    java -javaagent:/infrastructure/jacoco/org.jacoco.agent-0.8.12-runtime.jar=includes=*,output=tcpserver,port=12345,address=127.0.0.1 \
+        -Dfile.encoding=UTF-8 \
+        -Dapp.jwtExpirationInMs=2147483647 \
+        "-Dspring.datasource.url=jdbc:mysql://localhost:3306/blogapi?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true" \
+        -Dspring.datasource.username=blog \
+        -Dspring.datasource.password=blog \
+        -jar /api/blog-api.jar
